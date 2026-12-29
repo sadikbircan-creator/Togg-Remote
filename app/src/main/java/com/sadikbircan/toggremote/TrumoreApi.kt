@@ -75,6 +75,8 @@ class TrumoreApi {
 
     fun currentTokens(): TrumoreTokens? = tokens
 
+    fun accessTokenForRequests(): String = ensureToken()
+
     @Throws(IOException::class)
     fun login(username: String, password: String): TrumoreTokens {
         val verifier = randomUrlSafe(32)
