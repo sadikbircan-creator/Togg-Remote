@@ -4,12 +4,14 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -19,6 +21,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -41,6 +45,13 @@ import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.LocalDateTime
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 
 private data class AppUiState(
     val loading: Boolean = false,
@@ -53,7 +64,8 @@ private data class AppUiState(
     val climateBusy: Boolean = false,
     val climateTemperature: Float = 22f,
     val climateStatus: ClimateStatus? = null,
-    val climateMessage: String? = null
+    val climateMessage: String? = null,
+    val timeZoneId: String = ""
 )
 
 class MainActivity : ComponentActivity() {
@@ -64,6 +76,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         tokenStore = SecureTokenStore(this)
+        val settings = getSharedPreferences("app_settings", MODE_PRIVATE)
+        uiState = uiState.copy(timeZoneId = settings.getString("time_zone_id", "").orEmpty())
         setContent {
             ToggRemoteScreen(
                 state = uiState,
@@ -74,7 +88,11 @@ class MainActivity : ComponentActivity() {
                 onLogout = { logout() },
                 onClimate = { enabled -> sendClimate(enabled) },
                 onClimateStatus = { queryClimateStatus() },
-                onTemperatureChange = { uiState = uiState.copy(climateTemperature = it) }
+                onTemperatureChange = { uiState = uiState.copy(climateTemperature = it) },
+                onTimeZoneChange = { zoneId ->
+                    settings.edit().putString("time_zone_id", zoneId).apply()
+                    uiState = uiState.copy(timeZoneId = zoneId)
+                }
             )
         }
 
@@ -214,7 +232,8 @@ private fun ToggRemoteScreen(
     onLogout: () -> Unit,
     onClimate: (Boolean) -> Unit,
     onClimateStatus: () -> Unit,
-    onTemperatureChange: (Float) -> Unit
+    onTemperatureChange: (Float) -> Unit,
+    onTimeZoneChange: (String) -> Unit
 ) {
     MaterialTheme {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
@@ -289,8 +308,40 @@ private fun ToggRemoteScreen(
                             Text("Tahmini menzil: ${state.snapshot?.estimatedRangeKm ?: "—"}")
                             Text("Yazılım: ${state.snapshot?.softwareVersion ?: "—"}")
                             state.snapshot?.updatedAt?.let {
-                                Text("Son güncelleme: $it", fontSize = 11.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text("Son bilgi zamanı: ${formatTimestamp(it, state.timeZoneId)}",
+                                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                        }
+                    }
+                }
+
+                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+                    var timeZoneMenuExpanded by remember { mutableStateOf(false) }
+                    val selectedTimeZone = TIME_ZONE_OPTIONS.firstOrNull { it.second == state.timeZoneId }
+                        ?: TIME_ZONE_OPTIONS.first()
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text("Bölge ve saat dilimi", fontWeight = FontWeight.SemiBold)
+                        Text("Araçtan gelen son bilgi zamanı burada seçtiğiniz saat dilimine göre gösterilir.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 13.sp)
+                        Box {
+                            OutlinedButton(onClick = { timeZoneMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                                Text(selectedTimeZone.first + "  (" +
+                                    (if (state.timeZoneId.isBlank()) ZoneId.systemDefault().id else state.timeZoneId) + ")")
+                            }
+                            DropdownMenu(
+                                expanded = timeZoneMenuExpanded,
+                                onDismissRequest = { timeZoneMenuExpanded = false },
+                                modifier = Modifier.heightIn(max = 360.dp)
+                            ) {
+                                TIME_ZONE_OPTIONS.forEach { option ->
+                                    DropdownMenuItem(
+                                        text = { Text(option.first) },
+                                        onClick = {
+                                            onTimeZoneChange(option.second)
+                                            timeZoneMenuExpanded = false
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -351,4 +402,43 @@ private fun ToggRemoteScreen(
             }
         }
     }
+}
+
+private val TIME_ZONE_OPTIONS = listOf(
+    "Cihazın saat dilimi" to "",
+    "Türkiye – İstanbul" to "Europe/Istanbul",
+    "Birleşik Krallık – Londra" to "Europe/London",
+    "Almanya – Berlin" to "Europe/Berlin",
+    "Fransa – Paris" to "Europe/Paris",
+    "Yunanistan – Atina" to "Europe/Athens",
+    "Rusya – Moskova" to "Europe/Moscow",
+    "BAE – Dubai" to "Asia/Dubai",
+    "Suudi Arabistan – Riyad" to "Asia/Riyadh",
+    "Hindistan – Kolkata" to "Asia/Kolkata",
+    "Çin – Şanghay" to "Asia/Shanghai",
+    "Japonya – Tokyo" to "Asia/Tokyo",
+    "Güney Kore – Seul" to "Asia/Seoul",
+    "Singapur" to "Asia/Singapore",
+    "Avustralya – Sidney" to "Australia/Sydney",
+    "ABD – New York" to "America/New_York",
+    "ABD – Chicago" to "America/Chicago",
+    "ABD – Denver" to "America/Denver",
+    "ABD – Los Angeles" to "America/Los_Angeles",
+    "Kanada – Toronto" to "America/Toronto",
+    "Brezilya – São Paulo" to "America/Sao_Paulo"
+)
+
+private fun formatTimestamp(raw: String, selectedZoneId: String): String {
+    val instant = runCatching { Instant.parse(raw) }.getOrNull()
+        ?: runCatching { OffsetDateTime.parse(raw).toInstant() }.getOrNull()
+        ?: runCatching { LocalDateTime.parse(raw).toInstant(ZoneOffset.UTC) }.getOrNull()
+        ?: raw.toLongOrNull()?.let { value ->
+            runCatching { Instant.ofEpochMilli(if (value < 10_000_000_000L) value * 1000 else value) }.getOrNull()
+        }
+        ?: return raw
+    val zone = runCatching {
+        if (selectedZoneId.isBlank()) ZoneId.systemDefault() else ZoneId.of(selectedZoneId)
+    }.getOrDefault(ZoneId.systemDefault())
+    return DateTimeFormatter.ofPattern("dd.MM.yyyy HH:mm:ss", Locale("tr", "TR"))
+        .withZone(zone).format(instant)
 }
