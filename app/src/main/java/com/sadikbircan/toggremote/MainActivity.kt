@@ -294,7 +294,7 @@ private fun ToggRemoteScreen(
                             } ?: "Klima durumu henüz sorgulanmadı.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Text("Hedef sıcaklık: \${state.climateTemperature.toInt()} °C")
+                        Text("Hedef sıcaklık: ${state.climateTemperature.toInt()} °C")
                         Slider(
                             value = state.climateTemperature,
                             onValueChange = onTemperatureChange,
