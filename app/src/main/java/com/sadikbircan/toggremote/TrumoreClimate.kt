@@ -112,9 +112,13 @@ class TrumoreClimate(
             val terminalState = finalState?.uppercase()
             val terminalEos = error.status.code == Status.Code.INTERNAL &&
                 terminalState in setOf("COMPLETED", "FAILED")
-            if (error.status.code != Status.Code.UNKNOWN &&
-                error.status.code != Status.Code.DEADLINE_EXCEEDED &&
-                !terminalEos) throw error
+            val ambiguousTransportClose = error.status.code in setOf(
+                Status.Code.INTERNAL,
+                Status.Code.UNKNOWN,
+                Status.Code.DEADLINE_EXCEEDED,
+                Status.Code.UNAVAILABLE
+            )
+            if (!terminalEos && !ambiguousTransportClose) throw error
         } finally {
             channel.shutdownNow()
         }
