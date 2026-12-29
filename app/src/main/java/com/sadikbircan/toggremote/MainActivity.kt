@@ -64,6 +64,7 @@ private data class AppUiState(
     val climateBusy: Boolean = false,
     val climateTemperature: Float = 22f,
     val climateStatus: ClimateStatus? = null,
+    val climateAwaitingStatus: Boolean = false,
     val climateMessage: String? = null,
     val timeZoneId: String = ""
 )
@@ -183,12 +184,16 @@ class MainActivity : ComponentActivity() {
                 }
                 uiState = uiState.copy(
                     climateBusy = false,
-                    climateMessage = if (enabled) "Komut tamamlandı; klima durumunun araçta görünmesi birkaç dakika sürebilir." else "Kapatma komutu tamamlandı; araç durumunu ayrıca sorgulayın."
+                    climateStatus = null,
+                    climateAwaitingStatus = true,
+                    climateMessage = if (enabled) "Komut tamamlandı; birkaç dakika sonra araç durumunu yeniden sorgulayın." else "Kapatma komutu tamamlandı; araç durumunu yeniden sorgulayın."
                 )
             } catch (error: Exception) {
                 uiState = uiState.copy(
                     climateBusy = false,
-                    climateMessage = error.message ?: "Klima komutu gönderilemedi."
+                    climateStatus = null,
+                    climateAwaitingStatus = true,
+                    climateMessage = error.message ?: "Klima komutu gönderilemedi. Önce araç durumunu sorgulayın."
                 )
             }
         }
@@ -208,6 +213,7 @@ class MainActivity : ComponentActivity() {
                 uiState = uiState.copy(
                     climateBusy = false,
                     climateStatus = status,
+                    climateAwaitingStatus = false,
                     climateTemperature = status.targetCelsius?.coerceIn(16f, 28f)
                         ?: uiState.climateTemperature
                 )
@@ -362,6 +368,7 @@ private fun ToggRemoteScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         val climateIsActive = state.climateStatus?.active == true
+                        val climateControlLocked = climateIsActive || state.climateAwaitingStatus
                         Text(
                             if (climateIsActive) {
                                 "Araç hedef sıcaklığı: ${state.climateStatus?.targetCelsius?.toInt() ?: state.climateTemperature.toInt()} °C"
@@ -374,11 +381,17 @@ private fun ToggRemoteScreen(
                             onValueChange = onTemperatureChange,
                             valueRange = 16f..28f,
                             steps = 11,
-                            enabled = state.connected && !state.climateBusy && !climateIsActive
+                            enabled = state.connected && !state.climateBusy && !climateControlLocked
                         )
                         if (climateIsActive) {
                             Text(
                                 "Klima çalışırken hedef sıcaklık değiştirilemez. Yeni hedefi klima kapandıktan sonra seçebilirsiniz.",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else if (state.climateAwaitingStatus) {
+                            Text(
+                                "Komut gönderildikten sonra araç durumunu yeniden sorgulayın. Doğrulama yapılana kadar sıcaklık seçimi kilitlidir.",
                                 fontSize = 12.sp,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -416,7 +429,7 @@ private fun ToggRemoteScreen(
                     }
                 }
                 Spacer(Modifier.height(2.dp))
-                Text("Sürüm 0.2.0 • Resmî TOGG uygulaması değildir.",
+                Text("Sürüm 0.4.2 • Resmî TOGG uygulaması değildir.",
                     fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
