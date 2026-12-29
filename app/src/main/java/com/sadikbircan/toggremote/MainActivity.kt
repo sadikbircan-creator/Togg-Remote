@@ -178,7 +178,7 @@ class MainActivity : ComponentActivity() {
             try {
                 withContext(Dispatchers.IO) {
                     val token = api.accessTokenForRequests()
-                    TrumoreClimate(token).setClimate(vin, enabled, temperature)
+                    TrumoreClimate(this@MainActivity, token).setClimate(vin, enabled, temperature)
                     api.currentTokens()?.let(tokenStore::save)
                 }
                 uiState = uiState.copy(
@@ -201,11 +201,16 @@ class MainActivity : ComponentActivity() {
             try {
                 val status = withContext(Dispatchers.IO) {
                     val token = api.accessTokenForRequests()
-                    val result = TrumoreClimate(token).getStatus(vin)
+                    val result = TrumoreClimate(this@MainActivity, token).getStatus(vin)
                     api.currentTokens()?.let(tokenStore::save)
                     result
                 }
-                uiState = uiState.copy(climateBusy = false, climateStatus = status)
+                uiState = uiState.copy(
+                    climateBusy = false,
+                    climateStatus = status,
+                    climateTemperature = status.targetCelsius?.coerceIn(16f, 28f)
+                        ?: uiState.climateTemperature
+                )
             } catch (error: Exception) {
                 uiState = uiState.copy(
                     climateBusy = false,
@@ -356,14 +361,28 @@ private fun ToggRemoteScreen(
                             } ?: "Klima durumu henüz sorgulanmadı.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                        Text("Hedef sıcaklık: ${state.climateTemperature.toInt()} °C")
+                        val climateIsActive = state.climateStatus?.active == true
+                        Text(
+                            if (climateIsActive) {
+                                "Araç hedef sıcaklığı: ${state.climateStatus?.targetCelsius?.toInt() ?: state.climateTemperature.toInt()} °C"
+                            } else {
+                                "Başlangıç sıcaklığı: ${state.climateTemperature.toInt()} °C"
+                            }
+                        )
                         Slider(
                             value = state.climateTemperature,
                             onValueChange = onTemperatureChange,
-                            valueRange = 16f..30f,
-                            steps = 13,
-                            enabled = state.connected && !state.climateBusy
+                            valueRange = 16f..28f,
+                            steps = 11,
+                            enabled = state.connected && !state.climateBusy && !climateIsActive
                         )
+                        if (climateIsActive) {
+                            Text(
+                                "Klima çalışırken hedef sıcaklık değiştirilemez. Yeni hedefi klima kapandıktan sonra seçebilirsiniz.",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Button(
                                 onClick = { onClimate(true) },
@@ -382,7 +401,7 @@ private fun ToggRemoteScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("Klima durumunu sorgula") }
                         Text(
-                            "Klima başlatma araç durumuna birkaç dakika sonra yansıyabilir. Başarısız komutlar otomatik tekrarlanmaz. Araç uyuyorsa komut uygulanmayabilir; T10X / TruOS 2.2.0 doğrulaması bekleniyor.",
+                            "Komut yanıtı, aracın uyandığını veya klimanın çalıştığını tek başına kanıtlamaz. Bu doğrudan bağlantıda derin uykudaki aracı uyandıran bir mekanizma yoktur. Durumu birkaç dakika sonra yeniden sorgulayın; başarısız veya belirsiz komutlar otomatik tekrarlanmaz.",
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
