@@ -9,6 +9,7 @@ import io.grpc.StatusRuntimeException
 import io.grpc.okhttp.OkHttpChannelBuilder
 import io.grpc.stub.ClientCalls
 import io.grpc.stub.MetadataUtils
+import android.os.SystemClock
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -28,8 +29,10 @@ class TrumoreClimate(private val accessToken: String) {
         private const val APP_VERSION = "2.1.28"
         private const val APP_BUILD = "667"
         private const val MIN_COMMAND_GAP_MS = 90_000L
+        private const val FAILED_RETRY_GAP_MS = 600_000L
 
         private val lastCommandAt = mutableMapOf<String, Long>()
+        private val lastFailedAt = mutableMapOf<String, Long>()
 
         private val byteArrayMarshaller = object : MethodDescriptor.Marshaller<ByteArray> {
             override fun stream(value: ByteArray): InputStream = ByteArrayInputStream(value)
@@ -52,13 +55,14 @@ class TrumoreClimate(private val accessToken: String) {
     }
 
     fun getStatus(vin: String): ClimateStatus {
-        val request = lengthDelimitedField(1, vin.toByteArray())
+        // Field 2 enables the status-watch stream, matching the current reference client.
+        val request = lengthDelimitedField(1, vin.toByteArray()) + varintField(2, 1)
         val channel = OkHttpChannelBuilder.forAddress(HOST, PORT).useTransportSecurity().build()
         try {
             val authenticatedChannel = ClientInterceptors.intercept(
                 channel, MetadataUtils.newAttachHeadersInterceptor(metadata())
             )
-            val call = authenticatedChannel.newCall(statusMethod, callOptions())
+            val call = authenticatedChannel.newCall(statusMethod, CallOptions.DEFAULT.withDeadlineAfter(30, TimeUnit.SECONDS))
             val iterator = ClientCalls.blockingServerStreamingCall(call, request)
             if (!iterator.hasNext()) throw IllegalStateException("Araç klima durumu yanıt vermedi.")
             return parseStatus(iterator.next())
@@ -70,14 +74,20 @@ class TrumoreClimate(private val accessToken: String) {
     fun setClimate(vin: String, enabled: Boolean, targetCelsius: Float = 22f) {
         require(targetCelsius in 16f..30f) { "Klima hedef sıcaklığı 16–30 °C arasında olmalı." }
         synchronized(lastCommandAt) {
-            val elapsed = System.currentTimeMillis() - (lastCommandAt[vin] ?: 0L)
+            val now = SystemClock.elapsedRealtime()
+            val failedAt = lastFailedAt[vin]
+            if (failedAt != null && now - failedAt < FAILED_RETRY_GAP_MS) {
+                val remaining = (FAILED_RETRY_GAP_MS - (now - failedAt) + 999) / 1000
+                throw IllegalStateException("Önceki klima komutu araç tarafından reddedildi. Tekrar denemeden önce yaklaşık $remaining saniye bekleyin.")
+            }
+            val elapsed = now - (lastCommandAt[vin] ?: 0L)
             if (elapsed < MIN_COMMAND_GAP_MS) {
-                val remaining = (MIN_COMMAND_GAP_MS - elapsed) / 1000
+                val remaining = (MIN_COMMAND_GAP_MS - elapsed + 999) / 1000
                 throw IllegalStateException("Güvenlik için yeni klima komutu göndermeden önce $remaining saniye bekleyin.")
             }
+            // Reserve the command slot before network I/O to prevent concurrent sends.
+            lastCommandAt[vin] = now
         }
-
-        synchronized(lastCommandAt) { lastCommandAt[vin] = System.currentTimeMillis() }
         val command = varintField(1, if (enabled) 1 else 0) +
             fixed32Field(2, targetCelsius)
         val request = lengthDelimitedField(1, vin.toByteArray()) +
@@ -105,8 +115,11 @@ class TrumoreClimate(private val accessToken: String) {
         }
 
         when (finalState?.uppercase()) {
-            "COMPLETED" -> Unit
-            "FAILED" -> throw IllegalStateException("Trumore komutu aldı ancak araç işlemi tamamlayamadı. Araç uyuyor olabilir veya servis yeni komutu kabul etmemiş olabilir.")
+            "COMPLETED" -> synchronized(lastCommandAt) { lastFailedAt.remove(vin) }
+            "FAILED" -> {
+                synchronized(lastCommandAt) { lastFailedAt[vin] = SystemClock.elapsedRealtime() }
+                throw IllegalStateException("Trumore komutu işledi ancak araç klima işlemini reddetti. Araç uyuyor olabilir veya önceki komuttan sonra yaklaşık 10 dakika beklemek gerekebilir. Uygulama komutu otomatik tekrarlamadı.")
+            }
             else -> throw IllegalStateException("Klima komutunun kesin sonucu alınamadı. Tekrar göndermeden önce araç durumunu kontrol edin.")
         }
     }
