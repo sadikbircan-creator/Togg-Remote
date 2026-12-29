@@ -1,5 +1,6 @@
 package com.sadikbircan.toggremote
 
+import android.content.Context
 import io.grpc.CallOptions
 import io.grpc.ClientInterceptors
 import io.grpc.Metadata
@@ -9,19 +10,22 @@ import io.grpc.StatusRuntimeException
 import io.grpc.okhttp.OkHttpChannelBuilder
 import io.grpc.stub.ClientCalls
 import io.grpc.stub.MetadataUtils
-import android.os.SystemClock
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
+import java.security.MessageDigest
 import java.util.Base64
 import java.util.concurrent.TimeUnit
 
 data class ClimateStatus(val active: Boolean, val targetCelsius: Float?)
 
-class TrumoreClimate(private val accessToken: String) {
+class TrumoreClimate(
+    context: Context,
+    private val accessToken: String
+) {
     companion object {
         private const val HOST = "tva-api.togg.cloud"
         private const val PORT = 9443
@@ -30,9 +34,9 @@ class TrumoreClimate(private val accessToken: String) {
         private const val APP_BUILD = "667"
         private const val MIN_COMMAND_GAP_MS = 90_000L
         private const val FAILED_RETRY_GAP_MS = 600_000L
+        private const val GUARD_PREFS = "climate_command_guard"
 
-        private val lastCommandAt = mutableMapOf<String, Long>()
-        private val lastFailedAt = mutableMapOf<String, Long>()
+        private val commandLock = Any()
 
         private val byteArrayMarshaller = object : MethodDescriptor.Marshaller<ByteArray> {
             override fun stream(value: ByteArray): InputStream = ByteArrayInputStream(value)
@@ -54,6 +58,11 @@ class TrumoreClimate(private val accessToken: String) {
             .build()
     }
 
+    private val guardPreferences = context.applicationContext.getSharedPreferences(
+        GUARD_PREFS,
+        Context.MODE_PRIVATE
+    )
+
     fun getStatus(vin: String): ClimateStatus {
         // Field 2 enables the status-watch stream, matching the current reference client.
         val request = lengthDelimitedField(1, vin.toByteArray()) + varintField(2, 1)
@@ -72,22 +81,9 @@ class TrumoreClimate(private val accessToken: String) {
     }
 
     fun setClimate(vin: String, enabled: Boolean, targetCelsius: Float = 22f) {
-        require(targetCelsius in 16f..30f) { "Klima hedef sıcaklığı 16–30 °C arasında olmalı." }
-        synchronized(lastCommandAt) {
-            val now = SystemClock.elapsedRealtime()
-            val failedAt = lastFailedAt[vin]
-            if (failedAt != null && now - failedAt < FAILED_RETRY_GAP_MS) {
-                val remaining = (FAILED_RETRY_GAP_MS - (now - failedAt) + 999) / 1000
-                throw IllegalStateException("Önceki klima komutu araç tarafından reddedildi. Tekrar denemeden önce yaklaşık $remaining saniye bekleyin.")
-            }
-            val elapsed = now - (lastCommandAt[vin] ?: 0L)
-            if (elapsed < MIN_COMMAND_GAP_MS) {
-                val remaining = (MIN_COMMAND_GAP_MS - elapsed + 999) / 1000
-                throw IllegalStateException("Güvenlik için yeni klima komutu göndermeden önce $remaining saniye bekleyin.")
-            }
-            // Reserve the command slot before network I/O to prevent concurrent sends.
-            lastCommandAt[vin] = now
-        }
+        require(targetCelsius in 16f..28f) { "Uzaktan klima hedef sıcaklığı 16–28 °C arasında olmalı." }
+        reserveCommandSlot(vin)
+
         val command = varintField(1, if (enabled) 1 else 0) +
             fixed32Field(2, targetCelsius)
         val request = lengthDelimitedField(1, vin.toByteArray()) +
@@ -124,14 +120,75 @@ class TrumoreClimate(private val accessToken: String) {
         }
 
         when (finalState?.uppercase()) {
-            "COMPLETED" -> synchronized(lastCommandAt) { lastFailedAt.remove(vin) }
+            "COMPLETED" -> clearFailureCooldown(vin)
             "FAILED" -> {
-                synchronized(lastCommandAt) { lastFailedAt[vin] = SystemClock.elapsedRealtime() }
-                throw IllegalStateException("Trumore komutu işledi ancak araç klima işlemini reddetti. Araç uyuyor olabilir veya önceki komuttan sonra yaklaşık 10 dakika beklemek gerekebilir. Uygulama komutu otomatik tekrarlamadı.")
+                markFailureCooldown(vin)
+                throw IllegalStateException(
+                    "Trumore komutu aldı ancak araç klima işlemini reddetti. Önceki komutun ardından yaklaşık 10 dakika beklemek gerekebilir. Araç derin uykudaysa bu bağlantı onu uyandıramayabilir. Komut otomatik tekrarlanmadı."
+                )
             }
-            else -> throw IllegalStateException("Klima komutunun kesin sonucu alınamadı. Tekrar göndermeden önce araç durumunu kontrol edin.")
+            else -> {
+                // The command may have reached the vehicle even though its final
+                // state was not received. Block an immediate duplicate command.
+                markFailureCooldown(vin)
+                throw IllegalStateException(
+                    "Klima komutunun kesin sonucu alınamadı. Yinelenen komut göndermemek için yaklaşık 10 dakika bekleyin ve önce araç durumunu sorgulayın."
+                )
+            }
         }
     }
+
+    private fun reserveCommandSlot(vin: String) {
+        synchronized(commandLock) {
+            val key = preferenceKey(vin)
+            val now = System.currentTimeMillis()
+            val failedAt = guardPreferences.getLong("failed_$key", 0L)
+            if (failedAt > 0L) {
+                val elapsed = (now - failedAt).coerceAtLeast(0L)
+                if (elapsed < FAILED_RETRY_GAP_MS) {
+                    val remaining = (FAILED_RETRY_GAP_MS - elapsed + 999) / 1000
+                    throw IllegalStateException(
+                        "Önceki klima komutu başarısız veya sonucu belirsiz. Güvenlik için tekrar denemeden önce yaklaşık $remaining saniye bekleyin."
+                    )
+                }
+            }
+
+            val lastCommandAt = guardPreferences.getLong("command_$key", 0L)
+            if (lastCommandAt > 0L) {
+                val elapsed = (now - lastCommandAt).coerceAtLeast(0L)
+                if (elapsed < MIN_COMMAND_GAP_MS) {
+                    val remaining = (MIN_COMMAND_GAP_MS - elapsed + 999) / 1000
+                    throw IllegalStateException(
+                        "Güvenlik için yeni klima komutu göndermeden önce $remaining saniye bekleyin."
+                    )
+                }
+            }
+
+            // Persist before network I/O so process death cannot erase the guard.
+            val saved = guardPreferences.edit().putLong("command_$key", now).commit()
+            if (!saved) {
+                throw IllegalStateException("Klima komut güvenlik süresi kaydedilemedi; komut gönderilmedi.")
+            }
+        }
+    }
+
+    private fun markFailureCooldown(vin: String) {
+        val saved = guardPreferences.edit()
+            .putLong("failed_${preferenceKey(vin)}", System.currentTimeMillis())
+            .commit()
+        if (!saved) {
+            throw IllegalStateException("Komut sonucu belirsiz. Tekrar denemeden önce en az 10 dakika bekleyin.")
+        }
+    }
+
+    private fun clearFailureCooldown(vin: String) {
+        guardPreferences.edit().remove("failed_${preferenceKey(vin)}").apply()
+    }
+
+    private fun preferenceKey(vin: String): String =
+        MessageDigest.getInstance("SHA-256")
+            .digest(vin.toByteArray(Charsets.UTF_8))
+            .joinToString("") { byte -> (byte.toInt() and 0xff).toString(16).padStart(2, '0') }
 
     private fun metadata(): Metadata {
         val headers = Metadata()
