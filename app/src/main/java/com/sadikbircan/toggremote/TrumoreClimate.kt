@@ -77,6 +77,7 @@ class TrumoreClimate(private val accessToken: String) {
             }
         }
 
+        synchronized(lastCommandAt) { lastCommandAt[vin] = System.currentTimeMillis() }
         val command = varintField(1, if (enabled) 1 else 0) +
             fixed32Field(2, targetCelsius)
         val request = lengthDelimitedField(1, vin.toByteArray()) +
@@ -103,7 +104,6 @@ class TrumoreClimate(private val accessToken: String) {
             channel.shutdownNow()
         }
 
-        synchronized(lastCommandAt) { lastCommandAt[vin] = System.currentTimeMillis() }
         when (finalState?.uppercase()) {
             "COMPLETED" -> Unit
             "FAILED" -> throw IllegalStateException("Trumore komutu aldı ancak araç işlemi tamamlayamadı. Araç uyuyor olabilir veya servis yeni komutu kabul etmemiş olabilir.")
