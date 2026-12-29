@@ -4,6 +4,7 @@ import io.grpc.CallOptions
 import io.grpc.ClientInterceptors
 import io.grpc.Metadata
 import io.grpc.MethodDescriptor
+import io.grpc.Status
 import io.grpc.StatusRuntimeException
 import io.grpc.okhttp.OkHttpChannelBuilder
 import io.grpc.stub.ClientCalls
