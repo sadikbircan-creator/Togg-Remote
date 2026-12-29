@@ -287,7 +287,6 @@ class TrumoreApi {
             is JSONObject -> value.opt("value")?.toString()
             else -> value.toString()
         }?.takeIf { it.isNotBlank() && it != "null" }
-        }?.takeIf { it.isNotBlank() && it != "null" }
     }
 
     private fun firstString(obj: JSONObject, vararg keys: String): String =
