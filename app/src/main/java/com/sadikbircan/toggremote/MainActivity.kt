@@ -12,130 +12,250 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private data class AppUiState(
+    val loading: Boolean = false,
+    val connected: Boolean = false,
+    val email: String = "",
+    val password: String = "",
+    val error: String? = null,
+    val vehicle: TrumoreVehicle? = null,
+    val snapshot: VehicleSnapshot? = null
+)
 
 class MainActivity : ComponentActivity() {
+    private val api = TrumoreApi()
+    private lateinit var tokenStore: SecureTokenStore
+    private var uiState by mutableStateOf(AppUiState())
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { ToggRemoteScreen() }
+        tokenStore = SecureTokenStore(this)
+        setContent {
+            ToggRemoteScreen(
+                state = uiState,
+                onEmailChange = { uiState = uiState.copy(email = it) },
+                onPasswordChange = { uiState = uiState.copy(password = it) },
+                onLogin = { login() },
+                onRefresh = { refreshVehicleData() },
+                onLogout = { logout() }
+            )
+        }
+
+        tokenStore.load()?.let { saved ->
+            api.restore(saved)
+            refreshVehicleData()
+        }
+    }
+
+    private fun login() {
+        val email = uiState.email.trim()
+        val password = uiState.password
+        if (email.isBlank() || password.isBlank()) {
+            uiState = uiState.copy(error = "E-posta ve şifre alanlarını doldurun.")
+            return
+        }
+
+        uiState = uiState.copy(loading = true, error = null)
+        lifecycleScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val tokens = api.login(email, password)
+                    tokenStore.save(tokens)
+                    val vehicle = api.vehicles().firstOrNull()
+                    val snapshot = vehicle?.let { api.vehicleSnapshot(it.vin) }
+                    tokenStore.save(api.currentTokens() ?: tokens)
+                    Pair(vehicle, snapshot)
+                }
+                uiState = uiState.copy(
+                    loading = false,
+                    connected = true,
+                    password = "",
+                    vehicle = result.first,
+                    snapshot = result.second,
+                    error = if (result.first == null) "Hesap bağlandı ancak araç listesi boş döndü." else null
+                )
+            } catch (error: Exception) {
+                uiState = uiState.copy(
+                    loading = false,
+                    connected = api.currentTokens() != null,
+                    password = "",
+                    error = error.message ?: "Bağlantı sırasında bilinmeyen bir hata oluştu."
+                )
+            }
+        }
+    }
+
+    private fun refreshVehicleData() {
+        uiState = uiState.copy(loading = true, error = null)
+        lifecycleScope.launch {
+            try {
+                val result = withContext(Dispatchers.IO) {
+                    val vehicles = api.vehicles()
+                    val vehicle = vehicles.firstOrNull()
+                    val snapshot = vehicle?.let { api.vehicleSnapshot(it.vin) }
+                    api.currentTokens()?.let(tokenStore::save)
+                    Pair(vehicle, snapshot)
+                }
+                uiState = uiState.copy(
+                    loading = false,
+                    connected = true,
+                    vehicle = result.first,
+                    snapshot = result.second,
+                    error = if (result.first == null) "Trumore hesabında araç bulunamadı." else null
+                )
+            } catch (error: Exception) {
+                uiState = uiState.copy(
+                    loading = false,
+                    connected = api.currentTokens() != null,
+                    error = error.message ?: "Araç bilgileri alınamadı."
+                )
+            }
+        }
+    }
+
+    private fun logout() {
+        tokenStore.clear()
+        uiState = AppUiState()
     }
 }
 
 @Composable
-private fun ToggRemoteScreen() {
+private fun ToggRemoteScreen(
+    state: AppUiState,
+    onEmailChange: (String) -> Unit,
+    onPasswordChange: (String) -> Unit,
+    onLogin: () -> Unit,
+    onRefresh: () -> Unit,
+    onLogout: () -> Unit
+) {
     MaterialTheme {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.surface
-        ) {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp)
+                modifier = Modifier.fillMaxSize().padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
-                Text(
-                    text = "TOGG REMOTE",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary
-                )
-                Text(
-                    text = "Aracınız cebinizde.",
-                    fontSize = 28.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "T10X • Uzaktan kontrol",
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Text("TOGG REMOTE", fontSize = 13.sp, fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.primary)
+                Text("Aracınız cebinizde.", fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                Text("2026 T10X • TruOS 2.2.0 için geliştirme sürümü",
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
 
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer
-                    )
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                if (!state.connected) {
+                    Card(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(20.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)
                     ) {
-                        Text("Araç bağlantısı", fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "Henüz Trumore hesabı bağlanmadı.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        OutlinedButton(
-                            onClick = { },
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Text("Trumore hesabını bağla")
+                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Text("Trumore hesabı", fontWeight = FontWeight.SemiBold)
+                            Text("Giriş bilgileri yalnızca bağlantı için kullanılır. Şifre uygulamada saklanmaz.",
+                                color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            OutlinedTextField(
+                                value = state.email,
+                                onValueChange = onEmailChange,
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("E-posta / kullanıcı adı") },
+                                singleLine = true,
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
+                            )
+                            OutlinedTextField(
+                                value = state.password,
+                                onValueChange = onPasswordChange,
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("Şifre") },
+                                singleLine = true,
+                                visualTransformation = PasswordVisualTransformation()
+                            )
+                            Button(onClick = onLogin, enabled = !state.loading, modifier = Modifier.fillMaxWidth()) {
+                                Text("Trumore hesabına bağlan")
+                            }
+                        }
+                    }
+                } else {
+                    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Araç bağlantısı", fontWeight = FontWeight.SemiBold)
+                            Text(state.vehicle?.name ?: "Araç bilgisi bekleniyor")
+                            state.vehicle?.let {
+                                Text("Şasi: ${it.vin}", color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontSize = 12.sp)
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(onClick = onRefresh, enabled = !state.loading) { Text("Yenile") }
+                                OutlinedButton(onClick = onLogout, enabled = !state.loading) { Text("Hesaptan çıkış") }
+                            }
+                        }
+                    }
+
+                    Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Araç bilgileri", fontWeight = FontWeight.SemiBold)
+                            Text("Batarya: ${state.snapshot?.batteryPercent ?: "—"}")
+                            Text("Tahmini menzil: ${state.snapshot?.estimatedRangeKm ?: "—"}")
+                            Text("Yazılım: ${state.snapshot?.softwareVersion ?: "—"}")
+                            state.snapshot?.updatedAt?.let {
+                                Text("Son güncelleme: $it", fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                 }
 
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
+                Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
+                    Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Uzaktan klima", fontWeight = FontWeight.SemiBold)
-                        Text(
-                            "Araç bağlantısı tamamlandığında klima kontrolü burada etkinleşecek.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Button(onClick = { }, enabled = false, modifier = Modifier.weight(1f)) {
+                        Text("Klima komutları henüz bu sürüme bağlanmadı. Araç bağlantısı ve telemetri doğrulandıktan sonra etkinleştirilecek.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Button(onClick = {}, enabled = false, modifier = Modifier.weight(1f)) {
                                 Text("Klimayı aç")
                             }
-                            OutlinedButton(onClick = { }, enabled = false, modifier = Modifier.weight(1f)) {
+                            OutlinedButton(onClick = {}, enabled = false, modifier = Modifier.weight(1f)) {
                                 Text("Klimayı kapat")
                             }
                         }
                     }
                 }
 
-                Card(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(20.dp)
-                ) {
-                    Column(
-                        modifier = Modifier.padding(20.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text("Araç bilgileri", fontWeight = FontWeight.SemiBold)
-                        Text("Batarya: —")
-                        Text("Tahmini menzil: —")
-                        Text("Yazılım: —")
+                if (state.loading) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        CircularProgressIndicator()
+                        Text("Trumore ile güvenli bağlantı kuruluyor…")
                     }
                 }
-
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Geliştirme sürümü 0.1.0 • Resmî TOGG uygulaması değildir.",
-                    fontSize = 12.sp,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                state.error?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error)
+                }
+                Spacer(Modifier.height(2.dp))
+                Text("Sürüm 0.2.0 • Resmî TOGG uygulaması değildir.",
+                    fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }
