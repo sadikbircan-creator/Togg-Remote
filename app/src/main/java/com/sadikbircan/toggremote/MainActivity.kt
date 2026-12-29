@@ -92,7 +92,9 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        uiState = uiState.copy(loading = true, error = null)
+        api.clearSession()
+        tokenStore.clear()
+        uiState = uiState.copy(loading = true, connected = false, vehicle = null, snapshot = null, error = null)
         lifecycleScope.launch {
             try {
                 val result = withContext(Dispatchers.IO) {
@@ -197,6 +199,7 @@ class MainActivity : ComponentActivity() {
 
     private fun logout() {
         tokenStore.clear()
+        api.clearSession()
         uiState = AppUiState()
     }
 }
