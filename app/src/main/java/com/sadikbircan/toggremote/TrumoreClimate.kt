@@ -108,8 +108,17 @@ class TrumoreClimate(private val accessToken: String) {
                 parseCommandState(message)?.let { finalState = it }
             }
         } catch (error: StatusRuntimeException) {
+            // The Trumore gateway can terminate its HTTP/2 stream without gRPC
+            // trailers after sending the terminal command message. grpc-java
+            // reports that protocol-level close as INTERNAL (unexpected EOS).
+            // Treat it as the end of the stream only when we already received
+            // an authoritative terminal state; never infer success from PENDING.
+            val terminalState = finalState?.uppercase()
+            val terminalEos = error.status.code == Status.Code.INTERNAL &&
+                terminalState in setOf("COMPLETED", "FAILED")
             if (error.status.code != Status.Code.UNKNOWN &&
-                error.status.code != Status.Code.DEADLINE_EXCEEDED) throw error
+                error.status.code != Status.Code.DEADLINE_EXCEEDED &&
+                !terminalEos) throw error
         } finally {
             channel.shutdownNow()
         }
