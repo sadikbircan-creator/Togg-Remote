@@ -75,6 +75,10 @@ class TrumoreApi {
 
     fun currentTokens(): TrumoreTokens? = tokens
 
+    fun clearSession() {
+        tokens = null
+    }
+
     fun accessTokenForRequests(): String = ensureToken()
 
     @Throws(IOException::class)
@@ -134,9 +138,12 @@ class TrumoreApi {
                     .build()
             ).build()
         val loginResponse = redirectClient.newCall(loginRequest).execute()
+        val loginStatus = loginResponse.code
         val location = loginResponse.header("Location").orEmpty()
         loginResponse.close()
-        if (location.isBlank()) throw IOException("Trumore girişi reddetti. E-posta ve şifrenizi kontrol edin.")
+        if (loginStatus !in 300..399 || location.isBlank()) {
+            throw IOException("Trumore girişi reddetti. E-posta ve şifrenizi kontrol edin.")
+        }
         val callback = Uri.parse(location)
         val returnedState = callback.getQueryParameter("state")
         if (returnedState != null && returnedState != state) {
