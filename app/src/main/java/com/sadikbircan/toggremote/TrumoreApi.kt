@@ -140,9 +140,17 @@ class TrumoreApi {
         val loginResponse = redirectClient.newCall(loginRequest).execute()
         val loginStatus = loginResponse.code
         val location = loginResponse.header("Location").orEmpty()
+        val loginErrorBody = loginResponse.body?.string().orEmpty()
         loginResponse.close()
+        if (loginStatus == 401 || loginStatus == 403 ||
+            containsInvalidCredentialsMessage(loginErrorBody)) {
+            throw IOException("Kullanıcı adı veya şifre hatalı.")
+        }
         if (loginStatus !in 300..399 || location.isBlank()) {
-            throw IOException("Trumore girişi reddetti. E-posta ve şifrenizi kontrol edin.")
+            throw IOException(
+                "Trumore giriş adımı tamamlanamadı (HTTP $loginStatus). " +
+                    "Bağlantınızı kontrol edip tekrar deneyin."
+            )
         }
         val callback = Uri.parse(location)
         val returnedState = callback.getQueryParameter("state")
@@ -160,6 +168,25 @@ class TrumoreApi {
             .add("code_verifier", verifier)
             .build()
         return requestTokens(tokenBody)
+    }
+
+    private fun containsInvalidCredentialsMessage(html: String): Boolean {
+        val normalized = html
+            .replace(Regex("<[^>]+>"), " ")
+            .replace("&nbsp;", " ", ignoreCase = true)
+            .replace("&amp;", "&", ignoreCase = true)
+            .replace(Regex("\\s+"), " ")
+            .lowercase(Locale.ROOT)
+        val knownMessages = listOf(
+            "invalid username or password",
+            "invalid user credentials",
+            "incorrect username or password",
+            "kullanıcı adı veya şifre hatalı",
+            "kullanıcı adı ya da şifre hatalı",
+            "geçersiz kullanıcı adı veya şifre",
+            "e-posta veya şifre hatalı"
+        )
+        return knownMessages.any(normalized::contains)
     }
 
     @Throws(IOException::class)
