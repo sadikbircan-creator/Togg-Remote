@@ -183,7 +183,7 @@ class MainActivity : ComponentActivity() {
                 }
                 uiState = uiState.copy(
                     climateBusy = false,
-                    climateMessage = if (enabled) "Klima başlatma komutu tamamlandı." else "Klima kapatma komutu tamamlandı."
+                    climateMessage = if (enabled) "Komut tamamlandı; klima durumunun araçta görünmesi birkaç dakika sürebilir." else "Kapatma komutu tamamlandı; araç durumunu ayrıca sorgulayın."
                 )
             } catch (error: Exception) {
                 uiState = uiState.copy(
@@ -352,7 +352,7 @@ private fun ToggRemoteScreen(
                         Text("Uzaktan klima", fontWeight = FontWeight.SemiBold)
                         Text(
                             state.climateStatus?.let {
-                                if (it.active) "Durum: Açık" else "Durum: Kapalı"
+                                if (it.active) "Araçtan bildirilen durum: Açık" else "Araçtan bildirilen durum: Kapalı"
                             } ?: "Klima durumu henüz sorgulanmadı.",
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -382,7 +382,7 @@ private fun ToggRemoteScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) { Text("Klima durumunu sorgula") }
                         Text(
-                            "Deneysel özellik: T10X / TruOS 2.2.0 üzerinde gerçek araç doğrulaması henüz yapılmadı. Komutlar otomatik tekrarlanmaz.",
+                            "Klima başlatma araç durumuna birkaç dakika sonra yansıyabilir. Başarısız komutlar otomatik tekrarlanmaz. Araç uyuyorsa komut uygulanmayabilir; T10X / TruOS 2.2.0 doğrulaması bekleniyor.",
                             fontSize = 12.sp,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
