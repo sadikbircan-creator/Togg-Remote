@@ -22,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -47,7 +48,11 @@ private data class AppUiState(
     val password: String = "",
     val error: String? = null,
     val vehicle: TrumoreVehicle? = null,
-    val snapshot: VehicleSnapshot? = null
+    val snapshot: VehicleSnapshot? = null,
+    val climateBusy: Boolean = false,
+    val climateTemperature: Float = 22f,
+    val climateStatus: ClimateStatus? = null,
+    val climateMessage: String? = null
 )
 
 class MainActivity : ComponentActivity() {
@@ -65,7 +70,10 @@ class MainActivity : ComponentActivity() {
                 onPasswordChange = { uiState = uiState.copy(password = it) },
                 onLogin = { login() },
                 onRefresh = { refreshVehicleData() },
-                onLogout = { logout() }
+                onLogout = { logout() },
+                onClimate = { enabled -> sendClimate(enabled) },
+                onClimateStatus = { queryClimateStatus() },
+                onTemperatureChange = { uiState = uiState.copy(climateTemperature = it) }
             )
         }
 
@@ -141,6 +149,51 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun sendClimate(enabled: Boolean) {
+        val vin = uiState.vehicle?.vin ?: return
+        val temperature = uiState.climateTemperature
+        uiState = uiState.copy(climateBusy = true, climateMessage = null)
+        lifecycleScope.launch {
+            try {
+                withContext(Dispatchers.IO) {
+                    val token = api.accessTokenForRequests()
+                    TrumoreClimate(token).setClimate(vin, enabled, temperature)
+                    api.currentTokens()?.let(tokenStore::save)
+                }
+                uiState = uiState.copy(
+                    climateBusy = false,
+                    climateMessage = if (enabled) "Klima başlatma komutu tamamlandı." else "Klima kapatma komutu tamamlandı."
+                )
+            } catch (error: Exception) {
+                uiState = uiState.copy(
+                    climateBusy = false,
+                    climateMessage = error.message ?: "Klima komutu gönderilemedi."
+                )
+            }
+        }
+    }
+
+    private fun queryClimateStatus() {
+        val vin = uiState.vehicle?.vin ?: return
+        uiState = uiState.copy(climateBusy = true, climateMessage = null)
+        lifecycleScope.launch {
+            try {
+                val status = withContext(Dispatchers.IO) {
+                    val token = api.accessTokenForRequests()
+                    val result = TrumoreClimate(token).getStatus(vin)
+                    api.currentTokens()?.let(tokenStore::save)
+                    result
+                }
+                uiState = uiState.copy(climateBusy = false, climateStatus = status)
+            } catch (error: Exception) {
+                uiState = uiState.copy(
+                    climateBusy = false,
+                    climateMessage = error.message ?: "Klima durumu alınamadı."
+                )
+            }
+        }
+    }
+
     private fun logout() {
         tokenStore.clear()
         uiState = AppUiState()
@@ -154,7 +207,10 @@ private fun ToggRemoteScreen(
     onPasswordChange: (String) -> Unit,
     onLogin: () -> Unit,
     onRefresh: () -> Unit,
-    onLogout: () -> Unit
+    onLogout: () -> Unit,
+    onClimate: (Boolean) -> Unit,
+    onClimateStatus: () -> Unit,
+    onTemperatureChange: (Float) -> Unit
 ) {
     MaterialTheme {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
@@ -232,16 +288,43 @@ private fun ToggRemoteScreen(
                 Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Text("Uzaktan klima", fontWeight = FontWeight.SemiBold)
-                        Text("Klima komutları henüz bu sürüme bağlanmadı. Araç bağlantısı ve telemetri doğrulandıktan sonra etkinleştirilecek.",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            state.climateStatus?.let {
+                                if (it.active) "Durum: Açık" else "Durum: Kapalı"
+                            } ?: "Klima durumu henüz sorgulanmadı.",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text("Hedef sıcaklık: \${state.climateTemperature.toInt()} °C")
+                        Slider(
+                            value = state.climateTemperature,
+                            onValueChange = onTemperatureChange,
+                            valueRange = 16f..30f,
+                            steps = 13,
+                            enabled = state.connected && !state.climateBusy
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(onClick = {}, enabled = false, modifier = Modifier.weight(1f)) {
-                                Text("Klimayı aç")
-                            }
-                            OutlinedButton(onClick = {}, enabled = false, modifier = Modifier.weight(1f)) {
-                                Text("Klimayı kapat")
-                            }
+                            Button(
+                                onClick = { onClimate(true) },
+                                enabled = state.connected && state.vehicle != null && !state.climateBusy,
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Klimayı aç") }
+                            OutlinedButton(
+                                onClick = { onClimate(false) },
+                                enabled = state.connected && state.vehicle != null && !state.climateBusy,
+                                modifier = Modifier.weight(1f)
+                            ) { Text("Klimayı kapat") }
                         }
+                        OutlinedButton(
+                            onClick = onClimateStatus,
+                            enabled = state.connected && state.vehicle != null && !state.climateBusy,
+                            modifier = Modifier.fillMaxWidth()
+                        ) { Text("Klima durumunu sorgula") }
+                        Text(
+                            "Deneysel özellik: T10X / TruOS 2.2.0 üzerinde gerçek araç doğrulaması henüz yapılmadı. Komutlar otomatik tekrarlanmaz.",
+                            fontSize = 12.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        state.climateMessage?.let { Text(it, color = MaterialTheme.colorScheme.primary) }
                     }
                 }
 
