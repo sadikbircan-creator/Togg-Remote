@@ -1,12 +1,14 @@
 package com.sadikbircan.toggremote
 
 import io.grpc.CallOptions
+import io.grpc.ClientInterceptors
 import io.grpc.Metadata
 import io.grpc.MethodDescriptor
 import io.grpc.Status
 import io.grpc.StatusRuntimeException
 import io.grpc.okhttp.OkHttpChannelBuilder
 import io.grpc.stub.ClientCalls
+import io.grpc.stub.MetadataUtils
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -53,8 +55,11 @@ class TrumoreClimate(private val accessToken: String) {
         val request = lengthDelimitedField(1, vin.toByteArray())
         val channel = OkHttpChannelBuilder.forAddress(HOST, PORT).useTransportSecurity().build()
         try {
+            val authenticatedChannel = ClientInterceptors.intercept(
+                channel, MetadataUtils.newAttachHeadersInterceptor(metadata())
+            )
             val iterator = ClientCalls.blockingServerStreamingCall(
-                channel, statusMethod, callOptions(), request, metadata()
+                authenticatedChannel, statusMethod, callOptions(), request
             )
             if (!iterator.hasNext()) throw IllegalStateException("Araç klima durumu yanıt vermedi.")
             return parseStatus(iterator.next())
@@ -81,8 +86,11 @@ class TrumoreClimate(private val accessToken: String) {
         val channel = OkHttpChannelBuilder.forAddress(HOST, PORT).useTransportSecurity().build()
         var finalState: String? = null
         try {
+            val authenticatedChannel = ClientInterceptors.intercept(
+                channel, MetadataUtils.newAttachHeadersInterceptor(metadata())
+            )
             val iterator = ClientCalls.blockingServerStreamingCall(
-                channel, commandMethod, callOptions(), request, metadata()
+                authenticatedChannel, commandMethod, callOptions(), request
             )
             // The gateway first emits PENDING/IN-PROGRESS and only later the
             // final result. Consume the entire stream; cancelling early aborts it.
@@ -209,20 +217,20 @@ class TrumoreClimate(private val accessToken: String) {
     }
 
     private fun lengthDelimitedField(number: Int, value: ByteArray): ByteArray =
-        varint(number shl 3 or 2) + varint(value.size) + value
+        varint((number shl 3) or 2) + varint(value.size) + value
 
     private fun varintField(number: Int, value: Int): ByteArray =
         varint(number shl 3) + varint(value)
 
     private fun fixed32Field(number: Int, value: Float): ByteArray {
         val bytes = ByteBuffer.allocate(4).order(ByteOrder.LITTLE_ENDIAN).putFloat(value).array()
-        return varint(number shl 3 or 5) + bytes
+        return varint((number shl 3) or 5) + bytes
     }
 
     private fun varint(input: Int): ByteArray {
         var value = input
         val output = ByteArrayOutputStream()
-        while (value and 0x7f.inv() != 0) {
+        while ((value and 0x7f.inv()) != 0) {
             output.write((value and 0x7f) or 0x80)
             value = value ushr 7
         }
