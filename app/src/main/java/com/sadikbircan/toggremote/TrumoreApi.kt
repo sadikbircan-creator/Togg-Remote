@@ -253,7 +253,7 @@ class TrumoreApi {
         val result = mutableListOf<TrumoreVehicle>()
         for (i in 0 until array.length()) {
             val item = array.optJSONObject(i) ?: continue
-            val vin = firstString(item, "vin", "VIN", "vehicleIdentificationNumber", "chassisNumber")
+            val vin = firstString(item, "vinNumber", "vin", "VIN", "vehicleIdentificationNumber", "chassisNumber")
             if (vin.isBlank()) continue
             val name = firstString(item, "name", "vehicleName", "modelName", "model", "commercialName")
                 .ifBlank { "TOGG T10X" }
