@@ -100,7 +100,7 @@ class TrumoreApi {
                 Request.Builder().url(authUrl).header("User-Agent", USER_AGENT).get().build()
             )
         )
-        val authenticatePath = Regex("\\"url\\"\\s*:\\s*\\"([^\\"]+login-actions/authenticate[^\\"]*)\\"")
+        val authenticatePath = Regex("\"url\"\\s*:\\s*\"([^\"]+login-actions/authenticate[^\"]*)\"")
             .find(authPage)?.groupValues?.get(1)?.replace("\\/", "/")
             ?: throw IOException("Trumore giriş sayfası tanınamadı (authenticate URL bulunamadı).")
         val authenticateUrl = if (authenticatePath.startsWith("http")) authenticatePath else AUTH_BASE + authenticatePath
@@ -111,7 +111,7 @@ class TrumoreApi {
                     .post(FormBody.Builder().add("authExecId", AUTH_EXEC_ID).build()).build()
             )
         )
-        val loginAction = Regex("\\"loginAction\\"\\s*:\\s*\\"([^\\"]+)\\"")
+        val loginAction = Regex("\"loginAction\"\\s*:\\s*\"([^\"]+)\"")
             .find(quickLoginHtml)?.groupValues?.get(1)?.replace("\\/", "/")
             ?: throw IOException("Trumore giriş formu bulunamadı.")
 
