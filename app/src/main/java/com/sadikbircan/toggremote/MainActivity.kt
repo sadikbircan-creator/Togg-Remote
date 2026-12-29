@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
@@ -214,7 +216,7 @@ private fun ToggRemoteScreen(
     MaterialTheme {
         Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
             Column(
-                modifier = Modifier.fillMaxSize().padding(22.dp),
+                modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(22.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Text("TOGG REMOTE", fontSize = 13.sp, fontWeight = FontWeight.Bold,
@@ -258,7 +260,14 @@ private fun ToggRemoteScreen(
                     Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp)) {
                         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("Araç bağlantısı", fontWeight = FontWeight.SemiBold)
-                            Text(state.vehicle?.name ?: "Araç bilgisi bekleniyor")
+                            Text(state.vehicle?.name ?: if (state.loading) "Araç bilgisi alınıyor…" else "Araç bilgisi alınamadı")
+                            if (state.loading) {
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    CircularProgressIndicator()
+                                    Text("Trumore araç listesi sorgulanıyor…")
+                                }
+                            }
+                            state.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                             state.vehicle?.let {
                                 Text("Şasi: ${it.vin}", color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 12.sp)
@@ -327,14 +336,11 @@ private fun ToggRemoteScreen(
                     }
                 }
 
-                if (state.loading) {
+                if (state.loading && !state.connected) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         CircularProgressIndicator()
                         Text("Trumore ile güvenli bağlantı kuruluyor…")
                     }
-                }
-                state.error?.let {
-                    Text(it, color = MaterialTheme.colorScheme.error)
                 }
                 Spacer(Modifier.height(2.dp))
                 Text("Sürüm 0.2.0 • Resmî TOGG uygulaması değildir.",
