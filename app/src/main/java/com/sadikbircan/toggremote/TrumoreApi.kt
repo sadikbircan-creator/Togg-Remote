@@ -48,7 +48,7 @@ class TrumoreApi {
     private val cookieJar = object : CookieJar {
         private val cookies = mutableMapOf<String, List<Cookie>>()
         override fun saveFromResponse(url: HttpUrl, cookies: List<Cookie>) {
-            this.cookies[url.host] = cookies
+            this.cookies[url.host] = (this.cookies[url.host].orEmpty() + cookies).distinctBy { it.name }
         }
         override fun loadForRequest(url: HttpUrl): List<Cookie> = cookies[url.host].orEmpty()
     }
@@ -100,7 +100,7 @@ class TrumoreApi {
                 Request.Builder().url(authUrl).header("User-Agent", USER_AGENT).get().build()
             )
         )
-        val authenticatePath = Regex("\\"url\\":\\s*\\"([^\\"]+login-actions/authenticate[^\\"]*)\\"")
+        val authenticatePath = Regex("\\"url\\"\\s*:\\s*\\"([^\\"]+login-actions/authenticate[^\\"]*)\\"")
             .find(authPage)?.groupValues?.get(1)?.replace("\\/", "/")
             ?: throw IOException("Trumore giriş sayfası tanınamadı (authenticate URL bulunamadı).")
         val authenticateUrl = if (authenticatePath.startsWith("http")) authenticatePath else AUTH_BASE + authenticatePath
@@ -111,7 +111,7 @@ class TrumoreApi {
                     .post(FormBody.Builder().add("authExecId", AUTH_EXEC_ID).build()).build()
             )
         )
-        val loginAction = Regex("\\"loginAction\\":\\s*\\"([^\\"]+)\\"")
+        val loginAction = Regex("\\"loginAction\\"\\s*:\\s*\\"([^\\"]+)\\"")
             .find(quickLoginHtml)?.groupValues?.get(1)?.replace("\\/", "/")
             ?: throw IOException("Trumore giriş formu bulunamadı.")
 
@@ -134,7 +134,12 @@ class TrumoreApi {
         val location = loginResponse.header("Location").orEmpty()
         loginResponse.close()
         if (location.isBlank()) throw IOException("Trumore girişi reddetti. E-posta ve şifrenizi kontrol edin.")
-        val code = Uri.parse(location).getQueryParameter("code")
+        val callback = Uri.parse(location)
+        val returnedState = callback.getQueryParameter("state")
+        if (returnedState != null && returnedState != state) {
+            throw IOException("Trumore oturum doğrulaması başarısız oldu.")
+        }
+        val code = callback.getQueryParameter("code")
             ?: throw IOException("Trumore yetkilendirme kodu alınamadı.")
 
         val tokenBody = FormBody.Builder()
@@ -276,10 +281,12 @@ class TrumoreApi {
         parent.optJSONObject(key)?.optJSONObject("content") ?: JSONObject()
 
     private fun nestedString(parent: JSONObject, outer: String, inner: String): String? {
-        val value = parent.optJSONObject(outer)?.opt(inner) ?: return null
+        val node = parent.optJSONObject(outer) ?: return null
+        val value = node.opt(inner) ?: node.opt("value") ?: return null
         return when (value) {
             is JSONObject -> value.opt("value")?.toString()
             else -> value.toString()
+        }?.takeIf { it.isNotBlank() && it != "null" }
         }?.takeIf { it.isNotBlank() && it != "null" }
     }
 
