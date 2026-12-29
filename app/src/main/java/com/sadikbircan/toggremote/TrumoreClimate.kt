@@ -4,7 +4,6 @@ import io.grpc.CallOptions
 import io.grpc.ClientInterceptors
 import io.grpc.Metadata
 import io.grpc.MethodDescriptor
-import io.grpc.Status
 import io.grpc.StatusRuntimeException
 import io.grpc.okhttp.OkHttpChannelBuilder
 import io.grpc.stub.ClientCalls
@@ -58,9 +57,8 @@ class TrumoreClimate(private val accessToken: String) {
             val authenticatedChannel = ClientInterceptors.intercept(
                 channel, MetadataUtils.newAttachHeadersInterceptor(metadata())
             )
-            val iterator = ClientCalls.blockingServerStreamingCall(
-                authenticatedChannel, statusMethod, callOptions(), request
-            )
+            val call = authenticatedChannel.newCall(statusMethod, callOptions())
+            val iterator = ClientCalls.blockingServerStreamingCall(call, request)
             if (!iterator.hasNext()) throw IllegalStateException("Araç klima durumu yanıt vermedi.")
             return parseStatus(iterator.next())
         } finally {
@@ -89,9 +87,8 @@ class TrumoreClimate(private val accessToken: String) {
             val authenticatedChannel = ClientInterceptors.intercept(
                 channel, MetadataUtils.newAttachHeadersInterceptor(metadata())
             )
-            val iterator = ClientCalls.blockingServerStreamingCall(
-                authenticatedChannel, commandMethod, callOptions(), request
-            )
+            val call = authenticatedChannel.newCall(commandMethod, callOptions())
+            val iterator = ClientCalls.blockingServerStreamingCall(call, request)
             // The gateway first emits PENDING/IN-PROGRESS and only later the
             // final result. Consume the entire stream; cancelling early aborts it.
             while (iterator.hasNext()) {
