@@ -1,112 +1,45 @@
-# ha-trumore-connect
+# Togg Remote
 
-Unofficial Home Assistant integration shown as **Trumore Connect**, built for
-**Trumore**, the TOGG connected-car
-service. Adds battery state of charge, estimated range, battery energy,
-tire pressures (PSI), odometer, cabin/outside temperature, trip computer
-(last trip + since-reset), 12 V battery, drive mode and a GPS device tracker
-for your TOGG vehicle — polled from the Trumore cloud, no extra hardware.
+Unofficial, open-source Android companion app for TOGG vehicles. The initial target is **TOGG T10X (2026)**.
 
-> This project is unofficial and not affiliated with, endorsed by, or
-> sponsored by TOGG or Trumore. "Trumore" and "TOGG" are trademarks of
-> their respective owners.
+> This project is independent and is not affiliated with, endorsed by, or sponsored by TOGG or Trumore. TOGG and Trumore are trademarks of their respective owners.
 
-## Screenshots
+## Project status
 
-![Trumore Connect](docs/screenshots/app-logo.png)
+The Android application foundation and GitHub Actions APK build pipeline are in place. The current 0.1.0 screen is a development shell: Trumore sign-in, live vehicle data, and remote climate commands are **not connected yet**. Climate controls remain disabled until the vehicle API integration is implemented and tested.
 
-![device](docs/screenshots/device-info.png)
+## Planned features
 
-![sensors](docs/screenshots/sensors-vehicle.png)
+- Secure Trumore account sign-in
+- Automatic vehicle discovery and T10X selection
+- Battery state of charge and estimated range
+- Remote climate start/stop and target temperature (subject to vehicle/API support)
+- Turkish interface
+- APK builds published through GitHub Actions and GitHub Releases
 
-![sensors](docs/screenshots/sensors-driving.png)
+## Build an APK
 
-![diagnostic](docs/screenshots/diagnostic.png)
+1. Open the **Actions** tab.
+2. Select **Android APK**.
+3. Run the workflow with **Run workflow**, or push a change to the Android project on main.
+4. Open the completed run and download the **Togg-Remote-debug** artifact.
 
-Serial number and GPS values are redacted.
+The artifact is a debug APK intended for testing. It is not a signed production release.
 
-## How it works
+## Technical approach
 
-During setup you enter your Trumore e-mail and password **once**; Home
-Assistant stores them in its own config-entry storage and keeps its own
-Keycloak session (authorization-code + PKCE, exactly like the Trumore app's
-built-in login) — refreshed automatically, with a re-auth flow if the
-password ever changes.
+The project uses native Android/Kotlin with Jetpack Compose. The existing [Trumore Connect Home Assistant integration](https://github.com/eruman34/ha-trumore-connect) is being used as a reference for the unofficial Trumore cloud authentication, vehicle telemetry, and remote-climate protocol. Its MIT license is retained in this repository.
 
-Suggested entities for a single vehicle (device name = the vehicle's display
-name in the Trumore app, e.g. `T10X`):
+No Home Assistant server is required by the planned Android app. The phone will communicate with Trumore cloud services directly.
 
-- `sensor.<model>_battery` — state of charge (%)
-- `sensor.<model>_range` — estimated range (km)
-- `sensor.<model>_battery_energy` — battery energy (kWh)
-- `sensor.<model>_data_timestamp` — vehicle telemetry timestamp
-- `sensor.<model>_tire_pressure_*` — four tyre pressures (PSI)
-- `sensor.<model>_odometer` — odometer (km)
-- `sensor.<model>_outside_temperature` / `..._inside_temperature` (°C)
-- `sensor.<model>_12v_battery` — 12 V auxiliary battery (%); deliberately not
-  `device_class=battery` so the device's battery badge always reflects the
-  traction battery
-- `sensor.<model>_drive_mode` — the drive mode currently selected in the
-  vehicle (read-only mirror; the Trumore app does not allow setting it)
-- `sensor.<model>_gps_latitude` / `..._gps_longitude` — raw GPS coordinates
-  (diagnostic entities; the device tracker exposes them as attributes)
-- `sensor.<model>_last_trip_*` / `sensor.<model>_trip_since_reset_*` — trip computer
-- `sensor.<model>_software_version` — vehicle software version
-- `sensor.<model>_warranty_end` / `sensor.<model>_battery_warranty_end` —
-  warranty end dates; start date, status and mileage limit are attributes
-- `device_tracker.<model>_position` — GPS position / zone state
-- `switch.<model>_remote_a_c` — remote A/C start/stop. The backend only
-  accepts a new start ~10 minutes after the previous climate command; a
-  rejected start is retried once after that delay. After confirmation the
-  vehicle reports "on" in under a minute; it auto-stops the remote A/C
-  after 15 minutes.
-- `number.<model>_a_c_target_temperature` — remote A/C target (16–28 °C).
-  Like the app, the value cannot be changed while the A/C is running; it is
-  stored and sent with the next start command.
+## Security and compatibility
 
-Values are kept from the last valid reading when the vehicle is asleep or the
-cloud returns a placeholder ("--"), so entities do not drop to `unknown`.
-
-Data refreshes every 10 minutes by default (configurable under the integration's
-Options, minimum 10 minutes).
-
-## Install
-
-**Home Assistant Marketplace (built into HA 2026.11+):** search for
-"Trumore Connect" under Settings → Marketplace, install, restart, then add
-the integration under Settings → Devices & Services.
-
-**HACS (HA < 2026.11):** search for "Trumore Connect" under
-HACS → Integrations and install it.
-
-<details>
-<summary>Manual / custom repository</summary>
-Add this repository as a custom repository in the Marketplace (or HACS),
-or copy `custom_components/trumore_connect/` into your Home Assistant `config/custom_components/`
-directory, restart Home Assistant, then add the "Trumore Connect" integration.
-</details>
-
-## Notes
-
-- Uses the same private cloud API the Trumore app talks to; there is no
-  official public API. If TOGG changes the API or the sign-in flow, the
-  integration may need an update — please open an issue.
-- Credentials never leave the Home Assistant config entry storage.
-
-## Disclaimer
-
-This integration talks to the Trumore cloud **with your own Trumore
-account**; account availability, the terms of the service and the accuracy
-of the data reported by the vehicle are entirely on the TOGG/Trumore side.
-The authors of this project are not responsible for your account, for the
-service being changed, rate-limited or discontinued, or for any decisions
-made based on the reported values. The software is provided "as is",
-without warranty of any kind, as stated in the LICENSE.
+- Never publish Trumore passwords, access tokens, refresh tokens, VINs, or personal vehicle data in issues, logs, screenshots, or commits.
+- Credentials and tokens must be protected with Android's secure storage mechanisms; they must not be stored as plaintext.
+- The Trumore interfaces used by the reference integration are private and undocumented. TOGG may change or restrict them at any time.
+- T10X / TruOS 2.2.0 compatibility and remote climate operation must be verified on a real vehicle before being described as working.
+- Remote climate operation may be delayed or unavailable while the vehicle is deeply asleep.
 
 ## License
 
-MIT — applies to the code in this repository only. The MIT license does not
-grant any rights over the "TOGG" or "Trumore" names, logos or trademarks,
-which remain the property of their owner; they are used here solely to
-describe which service this integration talks to. The project's own icon is
-original work created for this project and is covered by the same MIT terms.
+MIT. See [LICENSE](LICENSE). This license does not grant rights to TOGG or Trumore names, logos, or trademarks.
