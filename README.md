@@ -4,7 +4,7 @@ Unofficial, open-source native Android companion app for TOGG vehicles. Initial 
 
 > This project is independent and is not affiliated with, endorsed by, or sponsored by TOGG or Trumore. TOGG and Trumore are trademarks of their respective owners.
 
-## Project status — 0.2.0 development build
+## Project status — 0.4.0 development build
 
 The Android app now contains the first end-to-end implementation of the cloud connection layer:
 
@@ -12,10 +12,10 @@ The Android app now contains the first end-to-end implementation of the cloud co
 - Access-token refresh and encrypted token storage backed by Android Keystore.
 - Vehicle discovery from the Trumore cloud API.
 - Vehicle information parsing for battery percentage, estimated range, and software version.
-- Experimental remote-climate status and start/stop calls through the Trumore gRPC/HTTP2 gateway.
+- Experimental remote-climate status and start/stop calls through the Trumore gRPC/HTTP2 gateway, including the status-watch request flag, complete command-stream handling, and conservative command cooldowns.
 - Turkish Jetpack Compose interface, including a target-temperature selector.
 
-**This is not yet a verified working release.** The private Trumore endpoints and gRPC protocol have been ported from an independent Home Assistant integration. The new Android implementation has not yet been validated with the owner's real T10X. API response formats, login flow, climate command acceptance, and behavior on a sleeping vehicle still require real-vehicle testing. Climate controls are explicitly marked experimental in the app; do not assume a command succeeded unless the app reports a completed response and the vehicle state confirms it.
+**This is not yet a verified working release.** The private Trumore endpoints and gRPC protocol have been ported from an independent Home Assistant integration. The new Android implementation has not yet been validated with the owner's real T10X. The reference integration reports that climate start may take several minutes to appear in vehicle status and that a failed command may require an approximately 10-minute pause before another attempt. API response formats, login flow, climate command acceptance, and behavior on a sleeping vehicle still require real-vehicle testing. Climate controls are explicitly marked experimental in the app; do not assume a command succeeded unless the app reports a completed response and the vehicle state confirms it.
 
 ## Build an APK
 
