@@ -5,6 +5,7 @@ import okhttp3.Cookie
 import okhttp3.CookieJar
 import okhttp3.FormBody
 import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -82,7 +83,7 @@ class TrumoreApi {
         val state = randomUrlSafe(16)
         val nonce = randomUrlSafe(16)
 
-        val authUrl = HttpUrl.get("$REALM/protocol/openid-connect/auth").newBuilder()
+        val authUrl = "$REALM/protocol/openid-connect/auth".toHttpUrl().newBuilder()
             .addQueryParameter("client_id", CLIENT_ID)
             .addQueryParameter("response_type", "code")
             .addQueryParameter("scope", "openid profile email roles")
@@ -208,7 +209,7 @@ class TrumoreApi {
     @Throws(IOException::class)
     fun vehicleSnapshot(vin: String): VehicleSnapshot {
         fun fetch(): okhttp3.Response {
-            val url = HttpUrl.get(VEHICLE_INFO_URL).newBuilder()
+            val url = VEHICLE_INFO_URL.toHttpUrl().newBuilder()
                 .addQueryParameter("vin", vin).build()
             val request = Request.Builder().url(url)
                 .header("Authorization", "Bearer ${ensureToken()}")
