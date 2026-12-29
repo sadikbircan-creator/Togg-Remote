@@ -14,6 +14,7 @@ import java.io.IOException
 import java.security.MessageDigest
 import java.security.SecureRandom
 import java.util.Base64
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 
 data class TrumoreTokens(
