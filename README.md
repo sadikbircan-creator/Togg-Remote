@@ -4,7 +4,7 @@ Unofficial, open-source native Android companion app for TOGG vehicles. Initial 
 
 > This project is independent and is not affiliated with, endorsed by, or sponsored by TOGG or Trumore. TOGG and Trumore are trademarks of their respective owners.
 
-## Project status — 0.4.0 development build
+## Project status — 0.4.1 development build
 
 The Android app now contains the first end-to-end implementation of the cloud connection layer:
 
